@@ -33,11 +33,16 @@ try:
 except ImportError:
     TF_AVAILABLE = False
 
+# Setup logging to local directory (GitHub Actions compatible)
+log_dir = Path('logs')
+log_dir.mkdir(exist_ok=True)
+log_file = log_dir / 'training_pipeline.log'
+
 logging.basicConfig(
     level=logging.INFO,
     format='[%(asctime)s] %(levelname)s: %(message)s',
     handlers=[
-        logging.FileHandler('/var/log/training_pipeline.log'),
+        logging.FileHandler(str(log_file)),
         logging.StreamHandler()
     ]
 )
