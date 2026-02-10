@@ -1,0 +1,188 @@
+name: Weekly AI Model Training
+
+on:
+  schedule:
+    # Run every Sunday at 2:00 AM UTC
+    - cron: '0 2 * * 0'
+  # Allow manual trigger
+  workflow_dispatch:
+    inputs:
+      experiment_name:
+        description: 'Experiment name'
+        required: false
+        default: 'github_actions'
+      trials:
+        description: 'Number of Optuna trials'
+        required: false
+        default: '50'
+      model_type:
+        description: 'Model type (random_forest, gradient_boosting, lightgbm)'
+        required: false
+        default: 'random_forest'
+
+env:
+  PYTHON_VERSION: '3.9'
+  MODELS_DIR: 'models'
+  EXPERIMENT_NAME: ${{ github.event.inputs.experiment_name || 'weekly_auto' }}
+  TRIALS: ${{ github.event.inputs.trials || '50' }}
+  MODEL_TYPE: ${{ github.event.inputs.model_type || 'random_forest' }}
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+      
+      - name: Cache pip packages
+        uses: actions/cache@v3
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+      
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install optuna scikit-learn pandas numpy joblib
+      
+      - name: Create models directory
+        run: mkdir -p ${{ env.MODELS_DIR }}
+      
+      - name: Fetch training data
+        id: fetch_data
+        run: |
+          echo "Fetching market data for training..."
+          # If you have a data fetch script, run it here
+          # python fetch_market_data.py --days 365
+          
+          # For now, create sample data structure
+          mkdir -p data
+          echo "Data directory ready"
+      
+      - name: Run training pipeline
+        id: training
+        run: |
+          echo "Starting training: ${{ env.EXPERIMENT_NAME }}"
+          echo "Trials: ${{ env.TRIALS }}"
+          echo "Model type: ${{ env.MODEL_TYPE }}"
+          
+          python cloud_training_pipeline.py \
+            --experiment ${{ env.EXPERIMENT_NAME }} \
+            --trials ${{ env.TRIALS }} \
+            --model-type ${{ env.MODEL_TYPE }} \
+            --quantization || true
+          
+          # Check if model was created
+          if [ -f "models/${{ env.EXPERIMENT_NAME }}_model.pkl" ]; then
+            echo "model_created=true" >> $GITHUB_OUTPUT
+            echo "✓ Model training successful"
+          else
+            echo "model_created=false" >> $GITHUB_OUTPUT
+            echo "✗ Model training failed"
+            exit 1
+          fi
+      
+      - name: Evaluate model
+        if: steps.training.outputs.model_created == 'true'
+        run: |
+          echo "Evaluating model performance..."
+          # Add evaluation script here if available
+          # python evaluate_model.py --model models/${{ env.EXPERIMENT_NAME }}_model.pkl
+      
+      - name: Generate training report
+        if: steps.training.outputs.model_created == 'true'
+        run: |
+          echo "Generating training report..."
+          
+          cat > training_report.txt << EOF
+          Training Report - ${{ env.EXPERIMENT_NAME }}
+          =========================================
+          Date: $(date -u)
+          Trigger: ${{ github.event_name }}
+          Commit: ${{ github.sha }}
+          
+          Configuration:
+          - Trials: ${{ env.TRIALS }}
+          - Model Type: ${{ env.MODEL_TYPE }}
+          - Python: ${{ env.PYTHON_VERSION }}
+          
+          Artifacts:
+          - Model: ${{ env.EXPERIMENT_NAME }}_model.pkl
+          - Scaler: ${{ env.EXPERIMENT_NAME }}_scaler.pkl
+          - Metrics: ${{ env.EXPERIMENT_NAME }}_metrics.json
+          
+          Download:
+          https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+          
+          cat training_report.txt
+      
+      - name: Upload model artifacts
+        if: steps.training.outputs.model_created == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trained-model-${{ env.EXPERIMENT_NAME }}
+          path: |
+            models/${{ env.EXPERIMENT_NAME }}_model.pkl
+            models/${{ env.EXPERIMENT_NAME }}_scaler.pkl
+            models/${{ env.EXPERIMENT_NAME }}_metrics.json
+            training_report.txt
+          retention-days: 30
+          if-no-files-found: error
+      
+      - name: Create Release
+        if: steps.training.outputs.model_created == 'true' && github.event_name == 'schedule'
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: model-${{ env.EXPERIMENT_NAME }}-${{ github.run_number }}
+          release_name: AI Model ${{ env.EXPERIMENT_NAME }} - Week ${{ github.run_number }}
+          body: |
+            Automated model training completed successfully.
+            
+            **Configuration:**
+            - Experiment: ${{ env.EXPERIMENT_NAME }}
+            - Trials: ${{ env.TRIALS }}
+            - Model Type: ${{ env.MODEL_TYPE }}
+            - Date: ${{ github.event.head_commit.timestamp || github.event.schedule }}
+            
+            **Download:**
+            - [Model Artifacts](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            
+            **Deploy to Raspberry Pi:**
+            ```bash
+            curl -L -o model.pkl \
+              https://github.com/${{ github.repository }}/releases/download/model-${{ env.EXPERIMENT_NAME }}-${{ github.run_number }}/${{ env.EXPERIMENT_NAME }}_model.pkl
+            ```
+          draft: false
+          prerelease: false
+
+  notify:
+    needs: train
+    runs-on: ubuntu-latest
+    if: always()
+    
+    steps:
+      - name: Notify on success
+        if: needs.train.result == 'success'
+        run: |
+          echo "✓ Training completed successfully!"
+          echo "Model ready for deployment to Raspberry Pi"
+      
+      - name: Notify on failure
+        if: needs.train.result == 'failure'
+        run: |
+          echo "✗ Training failed!"
+          echo "Check logs: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
