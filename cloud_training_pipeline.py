@@ -91,12 +91,10 @@ class HIVECloudTrainer:
     def __init__(self, config: TrainingConfig):
         self.config = config
         self.data_source = HIVEDataSource()
-        self.feature_engineer = FeatureEngineer()
-        self.model_optimizer = ModelOptimizer()
         self.model_registry = HIVEModelRegistry()
         
-        # HIVE-specific paths
-        self.base_path = Path("/hive/trading-bot")
+        # Use relative paths for GitHub Actions compatibility
+        self.base_path = Path(".")
         self.data_path = self.base_path / "data"
         self.models_path = self.base_path / "models"
         self.experiments_path = self.base_path / "experiments"
@@ -518,7 +516,7 @@ class HIVEModelRegistry:
     """Model registry for HIVE cloud"""
     
     def __init__(self):
-        self.registry_path = Path("/hive/trading-bot/registry")
+        self.registry_path = Path("registry")
         self.registry_path.mkdir(parents=True, exist_ok=True)
         self.registry_file = self.registry_path / "models.json"
     
