@@ -80,8 +80,7 @@ jobs:
           python cloud_training_pipeline.py \
             --experiment ${{ env.EXPERIMENT_NAME }} \
             --trials ${{ env.TRIALS }} \
-            --model-type ${{ env.MODEL_TYPE }} \
-            --quantization || true
+            --model-type ${{ env.MODEL_TYPE }}
           
           # Check if model was created
           if [ -f "models/${{ env.EXPERIMENT_NAME }}_model.pkl" ]; then
