@@ -13,7 +13,7 @@ import pandas as pd
 from datetime import datetime, timedelta
 from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass, asdict
-import pickle
+import joblib
 import hashlib
 import requests
 from pathlib import Path
@@ -432,8 +432,11 @@ class HIVECloudTrainer:
                 from skl2onnx import convert_sklearn
                 from skl2onnx.common.data_types import FloatTensorType
                 
+                # Get number of features from model
+                n_features = getattr(model, 'n_features_in_', self.config.feature_dim)
+                
                 # Define input type
-                initial_type = [('float_input', FloatTensorType([None, X.shape[1]]))]
+                initial_type = [('float_input', FloatTensorType([None, n_features]))]
                 
                 # Convert
                 onnx_model = convert_sklearn(model, initial_types=initial_type)
@@ -447,6 +450,9 @@ class HIVECloudTrainer:
                 
             except ImportError:
                 logger.warning("skl2onnx not available, using pickle format")
+                onnx_model = None
+            except Exception as e:
+                logger.warning(f"ONNX conversion failed: {e}")
                 onnx_model = None
         else:
             onnx_model = None
@@ -472,11 +478,27 @@ class HIVECloudTrainer:
             'hive_version': '1.0.0'
         }
         
-        # Save package
+        # Save model with joblib (standard format for sklearn)
+        model_path = self.models_path / f"{self.config.experiment_name}_model.pkl"
+        joblib.dump(model, model_path)
+        logger.info(f"Model saved: {model_path}")
+        
+        # Save scaler separately
+        scaler_path = self.models_path / f"{self.config.experiment_name}_scaler.pkl"
+        joblib.dump(scaler, scaler_path)
+        logger.info(f"Scaler saved: {scaler_path}")
+        
+        # Save metrics as JSON
+        metrics_path = self.models_path / f"{self.config.experiment_name}_metrics.json"
+        with open(metrics_path, 'w') as f:
+            json.dump(asdict(metrics), f, indent=2)
+        logger.info(f"Metrics saved: {metrics_path}")
+        
+        # Also save full package for deployment
         package_path = self.models_path / f"{self.config.experiment_name}_package.pkl"
         with open(package_path, 'wb') as f:
+            import pickle
             pickle.dump(deployment_package, f)
-        
         logger.info(f"Deployment package created: {package_path}")
         
         return deployment_package
