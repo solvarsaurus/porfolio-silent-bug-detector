@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.jpg" alt="Logo: the letter S with an ESP32 board, wires and an SSD" width="180">
+</p>
+
 <h1 align="center">Weekly Model Training Pipeline</h1>
 
 <p align="center">
@@ -24,6 +28,33 @@ One Python script, `cloud_training_pipeline.py`, and one scheduled workflow. Tog
 4. **Tuning.** Optuna searches the settings of the chosen model (`random_forest` or `gradient_boosting`), scored by time-series cross-validation on the training rows.
 5. **Split.** The last 20 % of the time range is the test set. Every test row is later than every training row of its pair.
 6. **Output.** `models/<name>_model.pkl` and `models/<name>_metrics.json`, which includes the majority-class baseline.
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph T[Trigger]
+    A["Schedule: Sunday 02:00 UTC"] --> C
+    B["Manual run with inputs"] --> C
+  end
+  subgraph CI[GitHub Actions job]
+    C["pytest tests"] --> D{Tests pass?}
+    D -- no --> X[Job fails]
+    D -- yes --> E["Generate synthetic candles"]
+  end
+  subgraph P[cloud_training_pipeline.py]
+    E --> F["Features per pair"]
+    F --> G["Labels: move vs rolling std"]
+    G --> H{">= 2 label classes?"}
+    H -- no --> X
+    H -- yes --> I["Split by time: 80 / 20"]
+    I --> J["Optuna tuning with CV"]
+    J --> K["Train final model"]
+    K --> L["Test accuracy and baseline"]
+  end
+  L --> M[("models/ model.pkl + metrics.json")]
+  M --> N["Upload workflow artifact, 30 days"]
+```
 
 ## The workflow
 
