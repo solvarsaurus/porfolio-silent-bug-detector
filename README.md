@@ -5,62 +5,77 @@
 </p>
 
 <p align="center">
-  <img alt="Python" src="https://img.shields.io/badge/python-3.9-3776AB?logo=python&logoColor=white">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white">
   <img alt="scikit-learn" src="https://img.shields.io/badge/ml-scikit--learn-F7931E?logo=scikitlearn&logoColor=white">
   <img alt="Optuna" src="https://img.shields.io/badge/tuning-Optuna-4B8BBE">
   <img alt="GitHub Actions" src="https://img.shields.io/badge/ci-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white">
   <img alt="Status: experiment" src="https://img.shields.io/badge/status-experiment-orange">
 </p>
 
-> **Status: experiment.** The pipeline runs end to end, but it trains on **synthetic random data**, not market data. Its accuracy numbers mean nothing yet. See *Known issues*.
+> **Status: experiment.** The pipeline runs end to end, but it trains on **synthetic random-walk data**, not market data. A random walk has nothing to predict, so test accuracy stays at the majority-class baseline. See *Known issues*.
 
 ## What this is
 
 One Python script, `cloud_training_pipeline.py`, and one scheduled workflow. Together they do an automated training run:
 
-1. **Data.** Build hourly price candles for BTC/USDT, ETH/USDT and SOL/USDT. Today these are generated with a random walk; a real data source is a stub.
-2. **Features.** For each pair, compute returns, RSI, MACD, Bollinger bands, ATR, a volume ratio, a trend flag and 10-step momentum.
-3. **Labels.** Mark each hour as *up* if the price rises more than 2 % in the next 5 hours, *down* if it falls more than 2 %, and *flat* otherwise.
-4. **Tuning.** Search random-forest settings with Optuna, scored by time-series cross-validation.
-5. **Training and checks.** Train the final model, then report accuracy, a calibration error and a stability score.
-6. **Packaging.** Save the model, the scaler and the metrics to `models/`.
+1. **Data.** Generate hourly candles for BTC/USDT, ETH/USDT and SOL/USDT as random walks. The run logs `SYNTHETIC DATA`. There is no real data source, so `--synthetic` is required.
+2. **Features.** Per pair: returns, RSI, MACD, Bollinger bands, ATR, a volume ratio, a trend flag and 10-step momentum.
+3. **Labels.** *up* if the next 5 hours move more than 1 x the rolling standard deviation of past 5-hour returns, *down* for the same move below zero, otherwise *flat*. The run fails if fewer than 2 label classes appear.
+4. **Tuning.** Optuna searches the settings of the chosen model (`random_forest` or `gradient_boosting`), scored by time-series cross-validation on the training rows.
+5. **Split.** The last 20 % of the time range is the test set. Every test row is later than every training row of its pair.
+6. **Output.** `models/<name>_model.pkl` and `models/<name>_metrics.json`, which includes the majority-class baseline.
 
 ## The workflow
 
-`.github/workflows/train_model.yml` runs every Sunday at 02:00 UTC, or by hand from the Actions tab with three inputs:
+`.github/workflows/train_model.yml` runs every Sunday at 02:00 UTC, or by hand from the Actions tab:
 
 | Input | Default | Meaning |
 |-------|---------|---------|
-| `experiment_name` | `github_actions` | Name used in the file names |
+| `experiment_name` | `weekly_auto` | Name used in the file names. Only `A-Za-z0-9_-`. |
 | `trials` | `50` | Number of Optuna trials |
-| `model_type` | `random_forest` | `random_forest` or `gradient_boosting` |
+| `model_type` | `random_forest` | Choice: `random_forest` or `gradient_boosting` |
 
-It uploads `models/` and the logs as a build artifact, and a scheduled run also creates a GitHub release.
+It runs on Python 3.12 with `contents: read` permission only. It runs the tests, trains, and uploads the model and metrics as a build artifact. It does not publish a release, because the model comes from synthetic data. The actions are pinned to commit SHAs.
 
 ## Run it locally
 
+Python 3.12 or 3.13.
+
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt optuna
-python cloud_training_pipeline.py --experiment local_test --trials 10
+pip install -r requirements-dev.txt
+python cloud_training_pipeline.py --synthetic --experiment local_test --trials 10
+python -m pytest -q tests
 ```
 
 The files appear in `models/` and the log in `logs/training_pipeline.log`.
 
+Example output of a real run with `--trials 3` (random forest):
+
+```
+WARNING: SYNTHETIC DATA: random walks, not market data. The model has no real value.
+INFO: rows: train 11736, test 2937; label counts {0: 9774, 1: 2527, -1: 2372}
+INFO: best CV accuracy 0.6374, params {'n_estimators': 144, 'max_depth': 12, ...}
+INFO: test accuracy 0.6660 (majority baseline 0.6697)
+```
+
+The model does no better than always guessing *flat*. That is correct for a random walk.
+
+## Tests
+
+`tests/test_pipeline.py` checks that all three label classes appear, that a single class fails loudly, that the split is chronological, that both model types train end to end with 2 trials, and that an experiment name like `x; rm -rf /` is rejected.
+
 ## Known issues
 
-These were found in a code review and are being fixed:
-
-- The data is synthetic, but the log says it was fetched from a data service.
-- On this data every label is *flat*, so the model always gives the same answer and the checks report 100 % accuracy. Nothing checks that more than one label class is present.
-- `gradient_boosting` crashes, and the tuning step always tunes a random forest.
-- The weekly release has no files attached, and the workflow does not request permission to create releases.
-- `requirements.txt` lists many packages the script does not use and leaves out `optuna`, which it does use.
+- There is no real data source. The model is trained on random walks and is not a usable trading model.
+- The tests ran on Python 3.13 only. The workflow uses 3.12, and the pinned packages support both.
 
 ## Layout
 
 ```
 cloud_training_pipeline.py        the pipeline
-requirements.txt                  Python dependencies
+tests/test_pipeline.py            pytest checks
+requirements.txt                  runtime dependencies (pinned)
+requirements-dev.txt              adds pytest
 .github/workflows/train_model.yml weekly training job
 ```
