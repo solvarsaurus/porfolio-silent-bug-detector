@@ -1,7 +1,7 @@
 """Schema-v1 log events and the line parser."""
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Literal
@@ -25,7 +25,9 @@ class Event:
     facts: dict[str, object]
 
     def to_dict(self) -> dict[str, object]:
-        return {**asdict(self), "ts": self.ts.isoformat()}
+        d = dict(self.__dict__)  # shallow: asdict() deep-copies and dominated the checkpoint cost
+        d["ts"] = self.ts.isoformat()
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, object]) -> "Event":

@@ -128,8 +128,8 @@ class Store:
             raise
 
     def load_checkpoint(self) -> tuple[int, dict[str, object]] | None:
-        row = self.con.execute('SELECT "offset", windower_state FROM checkpoint WHERE id = 1').fetchone()
-        return None if row is None else (row[0], json.loads(row[1]))
+        rows = self.con.execute('SELECT "offset", windower_state FROM checkpoint WHERE id = 1').fetchall()
+        return (rows[0][0], json.loads(rows[0][1])) if rows else None
 
     def flags(self) -> list[Flag]:
         names = [f.name for f in fields(Flag)]
