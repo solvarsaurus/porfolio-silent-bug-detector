@@ -1,0 +1,38 @@
+[project]
+name = "sbm"
+version = "0.1.0"
+description = "Finds silent bugs from logs: wrong answers, no errors."
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb==2.0.1",
+    "pyarrow>=26",
+    "httpx>=0.28",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9", "ruff>=0.17", "pyright>=1.1.414"]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["sbm*"]
+
+[tool.setuptools.package-data]
+sbm = ["*.sql", "templates/*.md"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pyright]
+include = ["sbm", "tests"]
+pythonVersion = "3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
